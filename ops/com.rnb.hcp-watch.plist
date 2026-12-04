@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.rnb.hcp-watch</string>
+
+  <!-- Housecall Pro keep-alive and sign-in assist (gusto-agent/hcp-watch.ts): one check a day at 7:00,
+       plus a follow-up 15 min later inside the same run, only if it alerted. Never
+       signs in. perl alarm = external kill after 25 min, so a hung run cannot
+       block the next day's. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>cd __REPO__ &amp;&amp; perl -e 'alarm 1500; exec @ARGV' npx tsx gusto-agent/hcp-watch.ts >> gusto-agent/logs/hcp-watch.log 2>&amp;1</string>
+  </array>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>7</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+
+  <key>ProcessType</key>
+  <string>Background</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+</dict>
+</plist>

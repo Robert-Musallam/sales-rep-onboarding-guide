@@ -31,6 +31,7 @@ const { chromium } = req("playwright-core") as typeof import("playwright-core");
 const CDP = process.env.GUSTO_CDP_URL || "http://127.0.0.1:9336";
 const RUN_LOCK = path.join(__dirname, ".run.lock");
 const QUIET = process.argv.includes("--quiet");
+const WATCHERS: Record<string, string> = { Gusto: "gusto-watch.state.json", "Housecall Pro": "hcp-watch.state.json" };
 
 type Check = { name: string; url: string; signedIn: (url: string) => boolean; wait?: "m365" };
 const SITES: Check[] = [
@@ -81,8 +82,15 @@ async function main() {
   }
 
   const ctx = browser.contexts()[0];
+  // The 7:00 watchers own that day's alert for their site; a site with no result from
+  // its watcher today is checked here.
+  const watched = (name: string) => {
+    if (QUIET || !WATCHERS[name]) return false;
+    const f = path.join(__dirname, "logs", WATCHERS[name]);
+    return existsSync(f) && statSync(f).mtime.toDateString() === new Date().toDateString();
+  };
   const results: { name: string; ok: boolean; detail: string }[] = [];
-  for (const s of SITES) {
+  for (const s of SITES.filter((x) => !watched(x.name))) {
     const page = await ctx.newPage();
     const t0 = Date.now();
     try {
