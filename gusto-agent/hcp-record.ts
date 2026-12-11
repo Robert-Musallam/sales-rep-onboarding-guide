@@ -62,7 +62,7 @@ async function main() {
   let note: string;
   switch (r.outcome) {
     case "created":
-      status = "created"; note = `added to ${r.account} as Field Tech (customer database off) · invite sent`; break;
+      status = "created"; note = `added to ${r.account} as Field Tech (customer database on) · invite sent`; break;
     case "saved_unverified": {
       // Confirm through the HCP API by RNB email (the list in the UI renders lazily).
       const { data: full } = await db().schema(ONBOARDING).from("reps")
@@ -73,7 +73,7 @@ async function main() {
       try {
         found = await hcp.findEmployee({ apiKeyEnv: t?.hcp_api_key_env, territoryName: t?.name, email: full?.rnb_email, firstName: full?.first_name ?? "", lastName: full?.last_name ?? "" });
       } catch (e) { err = String((e as Error).message ?? e).slice(0, 120); }
-      if (found) { status = "created"; note = `added to ${r.account} as Field Tech (customer database off) · invite sent · confirmed by API (${found.id})`; }
+      if (found) { status = "created"; note = `added to ${r.account} as Field Tech (customer database on) · invite sent · confirmed by API (${found.id})`; }
       else { status = "needs_review"; note = `clicked Save in ${r.account} but the rep could not be confirmed (${err || "not found by API"}) — check HCP before re-arming`; }
       break;
     }

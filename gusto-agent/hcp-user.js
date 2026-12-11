@@ -2,7 +2,8 @@
 // signed in to HCP as an admin of every RNB territory account.
 //
 // Adds the rep as Field Tech in the territory account, with "See & edit customer database"
-// OFF and every other permission left at the Field Tech default. Saving sends the rep HCP's
+// ON (Robert, 2026-12-11: new reps get customer-database access) and every other
+// permission left at the Field Tech default. Saving sends the rep HCP's
 // invite by email + SMS. NEVER authorizes a payment: a pay-for-another-user prompt is
 // cancelled and reported (exit 22).
 //
@@ -30,7 +31,7 @@ const DEFAULT_COLOR = '#c0370c';
 const PERMS = {
   'Add/edit jobs': true, 'Delete/cancel jobs': true, 'Take payments & see prices': true,
   'Allow user to deposit checks with mobile check deposit': true, 'See customer phone number & email': true,
-  'Allow user to chat with customers': true, 'See & edit customer database': false,
+  'Allow user to chat with customers': true, 'See & edit customer database': true,
   'Update company account info': false, 'Online booking availability': true, 'Show techs next job': true,
   'Show techs full schedule': true, 'Edit message on invoice': true, 'Show home data': true,
   'See job costing margins': false, 'View and manage Price Book': false,
@@ -163,7 +164,7 @@ async function cancelPayment(p) {
     const ft = page.getByRole('radio', { name: 'Field Tech' });
     if (!(await ft.isChecked())) await ft.check();
 
-    // permissions: exactly the known Field Tech set; only customer database turned off
+    // permissions: exactly the known Field Tech set; customer database ensured ON, company account info OFF
     await page.waitForTimeout(800);
     const boxes = await page.evaluate(() => [...document.querySelectorAll('input[type=checkbox]')].map((el) => {
       const l = el.closest('label'); return { label: (l ? l.innerText : '').trim(), checked: el.checked };
@@ -172,7 +173,7 @@ async function cancelPayment(p) {
     const absent = Object.keys(PERMS).filter((k) => !boxes.some((b) => b.label === k));
     if (unknown.length || absent.length) await out({ outcome: 'stopped', reason: `permissions_changed: unknown=[${unknown}] missing=[${absent}]`, account }, 30);
     const db = page.getByRole('checkbox', { name: 'See & edit customer database' });
-    if (await db.isChecked()) await db.uncheck();
+    if (!(await db.isChecked())) await db.check();
     const acct = page.getByRole('checkbox', { name: 'Update company account info' });
     if (await acct.isChecked()) await acct.uncheck();
 
@@ -187,7 +188,7 @@ async function cancelPayment(p) {
       company_info: await acct.isChecked(),
       account: shown,
     };
-    const ok = rb.first === first && rb.last === last && rb.email === email && rb.phone.endsWith(phone) && rb.field_tech && !rb.customer_db && !rb.company_info && rb.account === account;
+    const ok = rb.first === first && rb.last === last && rb.email === email && rb.phone.endsWith(phone) && rb.field_tech && rb.customer_db && !rb.company_info && rb.account === account;
     if (!ok) await out({ outcome: 'stopped', reason: 'read_back_mismatch', filled: rb, account }, 30);
     note('form filled and read back');
 
