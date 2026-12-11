@@ -5,6 +5,7 @@ import { gustoAddContractor } from "./gusto-agent";
 import { m365AssignLicense } from "./m365-agent";
 import { hcpCreateUser } from "./hcp-agent";
 import { alert } from "./alert";
+import { postMonitor } from "./monitor-post";
 import { ENV } from "./env";
 import { renderTemplate, renderFileTemplate } from "./templates";
 import * as academyRoster from "./connectors/academy-roster";
@@ -873,6 +874,24 @@ const handlers: Record<string, (repId: number, payload: Record<string, unknown>)
   },
 
   /** Teams/WhatsApp download SMS, variant by phone OS. */
+  /**
+   * Dialpad delivery status of an onboarding SMS, queued by the dialpad-sms-events edge
+   * function. Posts one line to Slack #monitor: ✅ delivered, 🔴 failed/undelivered.
+   * Last 4 digits only. A failed post throws so the outbox retries it.
+   */
+  "monitor.sms_status": async (repId, payload) => {
+    const rep = await loadRep(repId);
+    const status = String(payload.status ?? "");
+    const ok = status === "delivered";
+    const what = String(payload.template_key ?? "SMS");
+    const text = ok
+      ? `:white_check_mark: SMS entregado · ${rep.first_name} ${rep.last_name} (${rep.territory?.name ?? "—"}) · ${what} · …${payload.to_last4 ?? ""}`
+      : `:red_circle: *SMS NO entregado* · ${rep.first_name} ${rep.last_name} (${rep.territory?.name ?? "—"}) · ${what} · …${payload.to_last4 ?? ""} · ${status}${payload.result ? ` (${payload.result})` : ""} — revisa el teléfono en la tarjeta`;
+    const r = await postMonitor(text);
+    if (r !== "#monitor: posted") throw new Error(`#monitor: ${r}`);
+    return { done: true, note: r };
+  },
+
   "sms.app_download": async (repId) => {
     const rep = await loadRep(repId);
     const key = (rep.phone_os ?? "").toLowerCase().includes("android")
