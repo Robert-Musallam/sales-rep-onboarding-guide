@@ -62,18 +62,13 @@ async function accountShown() {
   return (await sw.innerText()).trim();
 }
 async function openEmployees() {
-  await page.goto('https://pro.housecallpro.com/app/settings/employees', { waitUntil: 'domcontentloaded' });
+  // HCP moved the team list (seen 2026-12-11): /app/settings/employees now redirects to
+  // /app/team/team_members, which has no "Team" tab. Open the new page and wait for the
+  // employees table; the add form is still /app/settings/employees/new.
+  await page.goto('https://pro.housecallpro.com/app/team/team_members', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2500);
   if (onLogin()) await out({ outcome: 'session', reason: 'hcp_sign_in_needed' }, 10);
-  const team = page.getByTestId('tab-Team');
-  await team.waitFor({ state: 'visible', timeout: 45000 });
-  // HCP remembers the last Team & Permissions tab; switch back to Team if it reopened another.
-  if (/login_authentication/.test(page.url())) {
-    note('landed on Login Authentication — switching to the Team tab');
-    await team.click();
-    await page.waitForURL(/\/settings\/employees/, { timeout: 15000 }).catch(() => {});
-    await page.waitForTimeout(1500);
-  }
+  await page.getByTestId('EmployeesTable').waitFor({ state: 'visible', timeout: 45000 });
 }
 
 async function paymentPrompt() {
