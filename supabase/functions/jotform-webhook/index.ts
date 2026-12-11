@@ -143,12 +143,12 @@ async function handleManagerForm(submissionId: string, raw: Record<string, unkno
 async function handleInfoForm(submissionId: string, raw: Record<string, unknown>): Promise<string> {
   const phoneRaw = (raw["q41_phoneNumber"] as { full?: string })?.full ?? "";
 
-  let rep: { id: number; status: string } | null = null;
+  let rep: { id: number; status: string; phone_e164: string | null } | null = null;
   {
     const { data } = await supabase
       .schema("onboarding")
       .from("reps")
-      .select("id, status")
+      .select("id, status, phone_e164")
       .eq("jotform_info_submission_id", submissionId)
       .maybeSingle();
     rep = data;
@@ -174,7 +174,19 @@ async function handleInfoForm(submissionId: string, raw: Record<string, unknown>
   if (rep.status === "invited") patch.status = "info_submitted";
   if (raw["q42_firstName"]) patch.first_name = String(raw["q42_firstName"]);
   if (raw["q43_lastName"]) patch.last_name = String(raw["q43_lastName"]);
-  if (phoneRaw) patch.phone_e164 = `+1${digits10(phoneRaw)}`;
+  // Field 41 is HIDDEN on the form: the worker prefills it from the card when it
+  // creates the submission, and the rep can never see or edit it. So it is only a
+  // copy of whatever the card said at invite time, never the rep's own answer:
+  // fill the card from it only when the card has no phone. Rep 42 (2026-12-11):
+  // the card was corrected after the invite, and submitting the prefilled form
+  // would have put the wrong number back.
+  const formPhone = phoneRaw ? `+1${digits10(phoneRaw)}` : "";
+  const cardPhone = rep.phone_e164 ?? "";
+  let phoneNote = "";
+  if (formPhone && !cardPhone) patch.phone_e164 = formPhone;
+  else if (formPhone && digits10(formPhone) !== digits10(cardPhone)) {
+    phoneNote = `. The form's prefilled phone (…${formPhone.slice(-4)}) differs from the card (…${cardPhone.slice(-4)}); the card's phone was kept`;
+  }
   if (raw["q34_homeAddress"]) patch.home_address = String(raw["q34_homeAddress"]);
   if (raw["q40_city"]) patch.home_address = `${String(raw["q34_homeAddress"] ?? "")}, ${String(raw["q40_city"])}`.replace(/^, /, "");
   if (raw["q44_zipCode"]) patch.zip_code = String(raw["q44_zipCode"]);
@@ -203,7 +215,7 @@ async function handleInfoForm(submissionId: string, raw: Record<string, unknown>
     // explicit gusto copy action here.
     { action_type: "sms.send", rep_id: rep.id, payload: { template_key: "sms.gusto_contract" }, dedupe_key: `info_submitted:sms.send:${rep.id}` },
   ]);
-  await logActivity(rep.id, "info_form_submitted", "Rep submitted their info form");
+  await logActivity(rep.id, "info_form_submitted", `Rep submitted their info form${phoneNote}`);
   return "ok (info ingested)";
 }
 
