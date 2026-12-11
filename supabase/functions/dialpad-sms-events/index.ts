@@ -10,8 +10,8 @@
 // worker sent to a rep, i.e. a `sms_sent` activity whose payload.dialpad.id is
 // the event id:
 //   • logs `sms_delivered` or `sms_failed` on the rep's timeline (once per id + status)
-//   • queues outbox `monitor.sms_status`, which the Mac worker posts to Slack #monitor
-//     (✅ delivered · 🔴 failed/undelivered), using the bot token it already has.
+//   • queues outbox `monitor.sms_status`, which the Mac worker posts
+//     to the RNB Slack (C0CEZAM9GV6, RNB bot), in English.
 // Events for anything else (ops copies, other Dialpad traffic, pending/sent) are ignored.
 //
 // Deploy:  supabase functions deploy dialpad-sms-events --no-verify-jwt

@@ -5,7 +5,6 @@ import { gustoAddContractor } from "./gusto-agent";
 import { m365AssignLicense } from "./m365-agent";
 import { hcpCreateUser } from "./hcp-agent";
 import { alert } from "./alert";
-import { postMonitor } from "./monitor-post";
 import { ENV } from "./env";
 import { renderTemplate, renderFileTemplate } from "./templates";
 import * as academyRoster from "./connectors/academy-roster";
@@ -876,20 +875,31 @@ const handlers: Record<string, (repId: number, payload: Record<string, unknown>)
   /** Teams/WhatsApp download SMS, variant by phone OS. */
   /**
    * Dialpad delivery status of an onboarding SMS, queued by the dialpad-sms-events edge
-   * function. Posts one line to Slack #monitor: ✅ delivered, 🔴 failed/undelivered.
-   * Last 4 digits only. A failed post throws so the outbox retries it.
+   * function. Posts one English line to the RNB Slack (Robert, 2026-12-11): channel
+   * RNB_SMS_STATUS_CHANNEL (default C0CEZAM9GV6) as the RNB bot (RNB_SLACK_BOT_TOKEN in
+   * .env.local). ✅ delivered, 🔴 failed/undelivered. Last 4 digits only.
+   * A failed post throws so the outbox retries it.
    */
   "monitor.sms_status": async (repId, payload) => {
     const rep = await loadRep(repId);
     const status = String(payload.status ?? "");
     const ok = status === "delivered";
     const what = String(payload.template_key ?? "SMS");
+    const who = `${rep.first_name} ${rep.last_name} (${rep.territory?.name ?? "—"})`;
     const text = ok
-      ? `:white_check_mark: SMS entregado · ${rep.first_name} ${rep.last_name} (${rep.territory?.name ?? "—"}) · ${what} · …${payload.to_last4 ?? ""}`
-      : `:red_circle: *SMS NO entregado* · ${rep.first_name} ${rep.last_name} (${rep.territory?.name ?? "—"}) · ${what} · …${payload.to_last4 ?? ""} · ${status}${payload.result ? ` (${payload.result})` : ""} — revisa el teléfono en la tarjeta`;
-    const r = await postMonitor(text);
-    if (r !== "#monitor: posted") throw new Error(`#monitor: ${r}`);
-    return { done: true, note: r };
+      ? `:white_check_mark: SMS delivered · ${who} · ${what} · …${payload.to_last4 ?? ""}`
+      : `:red_circle: *SMS NOT delivered* · ${who} · ${what} · …${payload.to_last4 ?? ""} · ${status}${payload.result ? ` (${payload.result})` : ""} — check the phone on the card`;
+    const token = process.env.RNB_SLACK_BOT_TOKEN ?? "";
+    if (!token) throw new Error("RNB_SLACK_BOT_TOKEN is not set in .env.local");
+    const channel = process.env.RNB_SMS_STATUS_CHANNEL || "C0CEZAM9GV6";
+    const r = await fetch("https://slack.com/api/chat.postMessage", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ channel, text }),
+    });
+    const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; ts?: string };
+    if (!j.ok) throw new Error(`RNB Slack ${channel}: ${j.error ?? r.status}`);
+    return { done: true, note: `RNB Slack ${channel} · ts ${j.ts}` };
   },
 
   "sms.app_download": async (repId) => {
