@@ -13,6 +13,7 @@
  *   npx tsx gusto-agent/check-sessions.ts            check + alert on problems
  *   npx tsx gusto-agent/check-sessions.ts --quiet    dry run: check and print, send nothing
  *
+ * Also checks the Claude login the Gusto agent runs under (claude auth status).
  * Exit: 0 all signed in · 1 at least one signed out · 2 Chrome not usable · 3 skipped (agent run in progress)
  * Started daily at 08:00 by launchd (ops/com.rnb.check-sessions.plist), wrapped in an external kill.
  */
@@ -23,6 +24,7 @@ import path from "node:path";
 import { alert } from "../worker/alert";
 import { notifyRobert } from "../worker/notify";
 import { postMonitor } from "../worker/monitor-post";
+import { judgeClaudeStatus, LOGIN_FIX } from "./claude-login";
 
 const req = createRequire(path.join(__dirname, "package.json"));
 const { chromium } = req("playwright-core") as typeof import("playwright-core");
@@ -62,7 +64,30 @@ const FIX =
   "Fix: on the Mac mini, in the agents' Chrome window (profile ~/chrome-gusto), sign in again. " +
   "If that Chrome is not open: bash ~/rnb-onboarding/gusto-agent/chrome-gusto.sh signin";
 
+// The Gusto agent runs `claude -p` under a login that expires on its own (2026-12-12, rep 42:
+// "this login reached its time limit"). Not a website, so it is checked here, before Chrome.
+function claudeStatusJson(): unknown {
+  try {
+    return JSON.parse(execFileSync("/bin/zsh", ["-lc", "claude auth status"], { timeout: 60000, encoding: "utf8" }));
+  } catch (e) {
+    try { return JSON.parse(String((e as { stdout?: string }).stdout ?? "")); } catch { return null; }
+  }
+}
+
 async function main() {
+  const login = judgeClaudeStatus(process.env.CLAUDE_STATUS_FAKE ? JSON.parse(process.env.CLAUDE_STATUS_FAKE) : claudeStatusJson());
+  console.log(login.state === "ok" ? "OK  Claude login on the Mac mini" : login.state === "soon" ? `WARN Claude login expires ${login.expiresAt}` : `OUT Claude login — ${login.reason}`);
+  if (login.state === "out") {
+    await report("NEEDS YOU: Claude sign-in for the Gusto agent expired", [
+      `NEEDS YOU: Claude sign-in for the Gusto agent expired — ${LOGIN_FIX}.`,
+      "Until then the Gusto agent cannot add a new rep.",
+    ]);
+  } else if (login.state === "soon") {
+    await report("Claude sign-in for the Gusto agent expires soon", [
+      `Expires ${login.expiresAt.slice(0, 10)} (${login.daysLeft.toFixed(1)} days left). Before then: ${LOGIN_FIX}.`,
+    ]);
+  }
+  const claudeOk = login.state === "out" ? false : true;
   // An agent run owns the browser; checking now could close its tab via tidy-tabs races. Try tomorrow.
   if (existsSync(RUN_LOCK) && Date.now() - statSync(RUN_LOCK).mtimeMs < 45 * 60_000) {
     console.log("skipped: an agent run holds .run.lock");
@@ -114,7 +139,7 @@ async function main() {
 
   for (const r of results) console.log(`${r.ok ? "OK " : "OUT"} ${r.name} — ${r.detail}`);
   const out = results.filter((r) => !r.ok);
-  if (!out.length) process.exit(0);
+  if (!out.length) process.exit(claudeOk === false ? 1 : 0);
   await report(`Agents' Chrome: signed out of ${out.map((r) => r.name).join(", ")}`, [
     ...out.map((r) => `${r.name}: not signed in (${r.detail})`),
     FIX,
