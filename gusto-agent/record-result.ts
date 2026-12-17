@@ -10,7 +10,7 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { db, ONBOARDING, logActivity } from "../worker/db";
 import { alert } from "../worker/alert";
-import { notifyRobert } from "../worker/notify";
+import { postMonitor } from "../worker/monitor-post";
 import { completeChecklistItem } from "../worker/checklist";
 import { reportAgentRun } from "../worker/agent-report";
 
@@ -79,10 +79,10 @@ async function main() {
         const age = Date.now() - statSync(mark).mtimeMs;
         const kind = readFileSync(mark, "utf8").trim();
         if (age < 10 * 60_000 && (kind === "new" || kind === "remind")) {
-          const sent = await notifyRobert(
+          const sent = await postMonitor(
             kind === "new"
-              ? `Gusto agent: Gusto just texted you a code. Enter it in the Gusto Chrome window on the Mac mini (tick "Remember this device"). ${who} is waiting to be added.`
-              : `Gusto agent: still waiting for the Gusto code in the Gusto Chrome window on the Mac mini. ${who} is waiting to be added.`,
+              ? `:key: Gusto agent: Gusto just texted you a code. Enter it in the Gusto Chrome window on the Mac mini (tick "Remember this device"). ${who} is waiting to be added.`
+              : `:key: Gusto agent: still waiting for the Gusto code in the Gusto Chrome window on the Mac mini. ${who} is waiting to be added.`,
           );
           await logActivity(repId, "gusto_agent_notify", `Gusto agent: ${sent}`);
           writeFileSync(mark, "sent");
