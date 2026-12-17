@@ -1,5 +1,7 @@
 import { db, ONBOARDING, getSetting, logActivity, rememberSetting } from "./db";
 import * as graph from "./connectors/graph";
+import { alert } from "./alert";
+import { postRnbSlack } from "./rnb-slack";
 
 /**
  * Watchers: sweeps whose trigger is an external signal rather than the clock.
@@ -68,6 +70,8 @@ interface RepRow {
   status: string;
   business_name?: string | null;
   territory?: { name: string } | null;
+  gusto_agent_company?: string | null;
+  gusto_agent_at?: string | null;
 }
 
 const BIZ_SUFFIX = new Set(["llc", "pllc", "inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "lp", "llp"]);
@@ -121,6 +125,38 @@ export function matchRep(
 }
 
 /**
+ * Who could an unmatched notice belong to? Only reps still waiting for a signature
+ * (contract_sent), the ones the Gusto agent added to that same Gusto company first,
+ * then the most recently added. Suggestions for a person to confirm, never a match.
+ */
+export function signatureCandidates(reps: RepRow[], company: string, max = 3): RepRow[] {
+  const same = (r: RepRow) => (norm(r.gusto_agent_company ?? "") === norm(company) ? 1 : 0);
+  const at = (r: RepRow) => Date.parse(r.gusto_agent_at ?? "") || 0;
+  return reps
+    .filter((r) => r.status === "contract_sent")
+    .sort((a, b) => same(b) - same(a) || at(b) - at(a))
+    .slice(0, max);
+}
+
+/**
+ * Slack text for a notice no rep matches. Rep 42 (2026-12-12): the rep chose
+ * "individual" on our form but finished Gusto under a company name, so the notice
+ * carried a name we did not know and the card sat in Contract Sent for two days.
+ */
+export function unmatchedText(gustoName: string, company: string, reps: RepRow[]): string {
+  const c = signatureCandidates(reps, company);
+  const who = (r: RepRow) => {
+    const added = r.gusto_agent_at ? `, added to Gusto ${r.gusto_agent_at.slice(0, 10)}` : "";
+    const here = norm(r.gusto_agent_company ?? "") === norm(company) ? ", same Gusto company" : "";
+    return `• ${r.first_name} ${r.last_name} (${r.territory?.name ?? "—"}${added}${here})`;
+  };
+  const head = `:warning: *Gusto signature not matched* · "${gustoName}" finished onboarding in ${company}, but no rep has that name or business name.`;
+  return c.length
+    ? `${head}\nReps still waiting in Contract Sent:\n${c.map(who).join("\n")}\nIf it is one of them, move the card to Contract Signed in Holding OS.`
+    : `${head}\nNo rep is waiting in Contract Sent, so this is probably a contractor outside the rep onboarding.`;
+}
+
+/**
  * Read the admin inbox for Gusto signature notices and enqueue one
  * `rep.gusto_signed` action per new mail.
  *
@@ -151,7 +187,7 @@ export async function watchGustoSignatures(): Promise<void> {
     const { data: reps, error } = await db()
       .schema(ONBOARDING)
       .from("reps")
-      .select("id, first_name, last_name, status, business_name, territory:territories(name)")
+      .select("id, first_name, last_name, status, business_name, gusto_agent_company, gusto_agent_at, territory:territories(name)")
       .neq("status", "inactive");
     if (error) throw new Error(`reps: ${error.message}`);
 
@@ -182,9 +218,14 @@ export async function watchGustoSignatures(): Promise<void> {
       if (!inserted?.length) continue; // already handled by an earlier pass
 
       if (!rep) {
-        // Nothing to check and nobody to attribute it to: leave it on the
-        // record and let the health panel / logs surface it.
+        // Nobody to attribute it to: never guess, but say so. The notice was just
+        // recorded, so this runs once per mail. A failed post must not stop the watcher.
         console.warn(`gusto signature unmatched: ${m.subject} — ${note}`);
+        try {
+          await postRnbSlack(unmatchedText(gustoName, company, (reps ?? []) as unknown as RepRow[]));
+        } catch (e) {
+          await alert("Gusto signature not matched to a rep", `${m.subject} — ${note} (Slack post failed: ${(e as Error).message})`);
+        }
         continue;
       }
 

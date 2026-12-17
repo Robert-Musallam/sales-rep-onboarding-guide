@@ -5,6 +5,7 @@ import { gustoAddContractor } from "./gusto-agent";
 import { m365AssignLicense } from "./m365-agent";
 import { hcpCreateUser } from "./hcp-agent";
 import { alert } from "./alert";
+import { postRnbSlack } from "./rnb-slack";
 import { ENV } from "./env";
 import { renderTemplate, renderFileTemplate } from "./templates";
 import * as academyRoster from "./connectors/academy-roster";
@@ -889,17 +890,8 @@ const handlers: Record<string, (repId: number, payload: Record<string, unknown>)
     const text = ok
       ? `:white_check_mark: SMS delivered · ${who} · ${what} · …${payload.to_last4 ?? ""}`
       : `:red_circle: *SMS NOT delivered* · ${who} · ${what} · …${payload.to_last4 ?? ""} · ${status}${payload.result ? ` (${payload.result})` : ""} — check the phone on the card`;
-    const token = process.env.RNB_SLACK_BOT_TOKEN ?? "";
-    if (!token) throw new Error("RNB_SLACK_BOT_TOKEN is not set in .env.local");
-    const channel = process.env.RNB_SMS_STATUS_CHANNEL || "C0CEZAM9GV6";
-    const r = await fetch("https://slack.com/api/chat.postMessage", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ channel, text }),
-    });
-    const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; ts?: string };
-    if (!j.ok) throw new Error(`RNB Slack ${channel}: ${j.error ?? r.status}`);
-    return { done: true, note: `RNB Slack ${channel} · ts ${j.ts}` };
+    const { channel, ts } = await postRnbSlack(text);
+    return { done: true, note: `RNB Slack ${channel} · ts ${ts}` };
   },
 
   "sms.app_download": async (repId) => {
