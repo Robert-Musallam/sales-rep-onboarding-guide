@@ -14,6 +14,7 @@ import { alert } from "../worker/alert";
 import { postMonitor } from "../worker/monitor-post";
 import { completeChecklistItem } from "../worker/checklist";
 import { reportAgentRun } from "../worker/agent-report";
+import { retryIfHidden } from "./hidden-retry";
 
 // "Already there" stops that still mean the rep is in Gusto (invited or onboarded).
 const IN_GUSTO_STOP = /^already_in_gusto:(Onboarding|Active)\b/i;
@@ -59,6 +60,11 @@ async function main() {
   // sent. Left in needs_review (never queued again by itself) so a person fixes the window first.
   if (raw.outcome === "not_started") {
     const reason = String(raw.stop_reason ?? "not_started");
+    if (await retryIfHidden("gusto", repId, { outcome: "not_started", reason })) {
+      await db().schema(ONBOARDING).from("gusto_agent_runs").insert({ rep_id: repId, mode, outcome: "not_started", stop_reason: reason, invite_sent: false, result: raw });
+      await reportAgentRun({ agent: "gusto", repId, mode, outcome: "not_started", status: "queued", inviteSent: false, stopReason: reason, note: "window hidden — automatic retry in 2 min" });
+      return;
+    }
     const note = `not started: ${reason} — nothing was sent to Gusto; bring the agents' Chrome window to the front, then re-arm`;
     await db().schema(ONBOARDING).from("reps")
       .update({ gusto_agent_status: "needs_review", gusto_agent_note: note, gusto_agent_at: new Date().toISOString() }).eq("id", repId);
@@ -101,6 +107,16 @@ async function main() {
   const result = lastJsonObject(String(raw.result ?? ""));
   const cost = typeof raw.total_cost_usd === "number" ? raw.total_cost_usd : null;
   const duration = typeof raw.duration_ms === "number" ? raw.duration_ms : null;
+
+  // Stopped mid-run because the window went hidden, before anything was sent: one automatic retry.
+  if (result?.outcome === "stopped" && await retryIfHidden("gusto", repId, { outcome: "stopped", reason: result.stop_reason, inviteSent: !!result.invite_sent })) {
+    await db().schema(ONBOARDING).from("gusto_agent_runs").insert({
+      rep_id: repId, mode, outcome: "stopped", stop_reason: result.stop_reason ?? null, gusto_company: result.gusto_company ?? null,
+      invite_sent: false, documents: result.documents ?? [], cost_usd: cost, duration_ms: duration, result,
+    });
+    await reportAgentRun({ agent: "gusto", repId, mode, outcome: "stopped", status: "queued", inviteSent: false, stopReason: result.stop_reason ?? null, note: "window hidden — automatic retry in 2 min" });
+    return;
+  }
 
   let status: string;
   let note: string;

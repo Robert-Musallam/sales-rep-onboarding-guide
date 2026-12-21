@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { db, ONBOARDING, getSetting, logActivity } from "../worker/db";
 import { alert } from "../worker/alert";
 import { reportAgentRun } from "../worker/agent-report";
+import { retryIfHidden } from "./hidden-retry";
 import * as graph from "../worker/connectors/graph";
 import * as hcp from "../worker/connectors/hcp";
 
@@ -55,6 +56,12 @@ async function main() {
       .update({ state: "pending", run_after: new Date(Date.now() + 5 * 60_000).toISOString() })
       .eq("dedupe_key", `hcp.create_user:${repId}`);
     await logActivity(repId, "hcp_agent_waiting", "HCP agent: browser busy (AppFolio or memory) — retry in 5 min");
+    return;
+  }
+
+  // The window was hidden (preflight) or went hidden mid-run, before anything was saved: one automatic retry.
+  if (await retryIfHidden("hcp", repId, { outcome: r.outcome, reason: r.reason })) {
+    await reportAgentRun({ agent: "hcp", repId, mode, outcome: r.outcome ?? "unparsed", status: "queued", inviteSent: null, stopReason: r.reason ?? null, note: "window hidden — automatic retry in 2 min" });
     return;
   }
 

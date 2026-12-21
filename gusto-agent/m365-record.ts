@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { db, ONBOARDING, logActivity } from "../worker/db";
 import { alert } from "../worker/alert";
 import { reportAgentRun } from "../worker/agent-report";
+import { retryIfHidden } from "./hidden-retry";
 
 type R = { outcome?: string; reason?: string | null; available?: string; licenses_after?: string[]; launcher_exit?: number };
 
@@ -37,6 +38,12 @@ async function main() {
       .update({ state: "pending", run_after: new Date(Date.now() + 5 * 60_000).toISOString() })
       .eq("dedupe_key", `m365.assign_license:${repId}`);
     await logActivity(repId, "m365_agent_waiting", "M365 agent: browser busy (AppFolio or memory) — retry in 5 min");
+    return;
+  }
+
+  // The window was hidden (preflight) or went hidden mid-run, before anything was saved: one automatic retry.
+  if (await retryIfHidden("m365", repId, { outcome: r.outcome, reason: r.reason })) {
+    await reportAgentRun({ agent: "m365", repId, mode, outcome: r.outcome ?? "unparsed", status: "queued", inviteSent: null, stopReason: r.reason ?? null, note: "window hidden — automatic retry in 2 min" });
     return;
   }
 

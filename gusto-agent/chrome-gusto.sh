@@ -55,6 +55,10 @@ free_pct() {
   fi
 }
 
+# The three --disable-background* flags keep pages drawing and clickable when the window is covered
+# by another window, the screen is locked or the display is off (Robert 2026-12-21; a hidden page
+# made every agent click time out, rep 41 on 2026-11-25 and rep 56 on 2026-12-19). A minimized or
+# closed window is handled during runs by window-guard.js.
 launch() {
   local first_url="$1"; shift
   mkdir -p "$PROFILE"
@@ -63,6 +67,9 @@ launch() {
     --remote-debugging-address=127.0.0.1 \
     --user-data-dir="$PROFILE" \
     --no-first-run --no-default-browser-check \
+    --disable-backgrounding-occluded-windows \
+    --disable-renderer-backgrounding \
+    --disable-background-timer-throttling \
     "$first_url" "$@" >>"$LOG_DIR/chrome.log" 2>&1 &
   local _
   for _ in $(seq 1 30); do
@@ -86,6 +93,10 @@ case "$cmd" in
     pids="$(browser_pids | tr '\n' ' ')"
     if [ -n "$pids" ]; then echo "running pid=$pids port=$PORT profile=$PROFILE"; else echo "stopped profile=$PROFILE"; fi
     if port_answers; then echo "port $PORT: answering"; else echo "port $PORT: closed"; fi
+    if [ -n "$pids" ]; then
+      if ps -o command= -p ${pids%% *} | grep -q -- --disable-backgrounding-occluded-windows; then echo "keep-drawing flags: on"
+      else echo "keep-drawing flags: OFF (started by an older chrome-gusto.sh: stop + start when no run is active)"; fi
+    fi
     echo "memory free: $(free_pct)% (min for runs: $MIN_FREE_PCT%)"
     if [ -d "$APPFOLIO_LOCK" ]; then echo "AppFolio :9222 chain: BUSY"; else echo "AppFolio :9222 chain: idle"; fi
     ;;
