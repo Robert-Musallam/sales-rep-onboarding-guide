@@ -1,4 +1,5 @@
-import { db, ONBOARDING, SHARED, getSetting, logActivity } from "./db";
+import { db, ONBOARDING, SHARED, getSetting, getTemplate, logActivity } from "./db";
+import { smsStatusText } from "./sms-status-text";
 import { gate } from "./env";
 import { completeChecklistItem, advanceStatus } from "./checklist";
 import { gustoAddContractor } from "./gusto-agent";
@@ -886,9 +887,13 @@ const handlers: Record<string, (repId: number, payload: Record<string, unknown>)
     const ok = status === "delivered";
     const what = String(payload.template_key ?? "SMS");
     const who = `${rep.first_name} ${rep.last_name} (${rep.territory?.name ?? "—"})`;
-    const text = ok
-      ? `:white_check_mark: SMS delivered · ${who} · ${what} · …${payload.to_last4 ?? ""}`
-      : `:red_circle: *SMS NOT delivered* · ${who} · ${what} · …${payload.to_last4 ?? ""} · ${status}${payload.result ? ` (${payload.result})` : ""} — check the phone on the card`;
+    let body: string | null = null;
+    let description: string | null = null;
+    try {
+      body = (await renderTemplate(what, repVars(rep))).body;
+      description = ((await getTemplate(what)) as { description?: string | null } | null)?.description ?? null;
+    } catch { /* unknown template: the notice still posts, without a preview */ }
+    const text = smsStatusText({ status, result: payload.result, who, last4: String(payload.to_last4 ?? ""), key: what, description, body });
     const token = process.env.RNB_SLACK_BOT_TOKEN ?? "";
     if (!token) throw new Error("RNB_SLACK_BOT_TOKEN is not set in .env.local");
     const channel = process.env.RNB_SMS_STATUS_CHANNEL || "C0CEZAM9GV6";

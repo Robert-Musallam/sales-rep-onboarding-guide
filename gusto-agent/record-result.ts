@@ -6,6 +6,7 @@
  *
  *   npx tsx gusto-agent/record-result.ts <rep_id> <dry_run|send> <out.json>
  */
+import { isClaudeLoginError, LOGIN_FIX } from "./claude-login";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { db, ONBOARDING, logActivity } from "../worker/db";
@@ -103,7 +104,11 @@ async function main() {
 
   let status: string;
   let note: string;
-  if (!result) {
+  const loginGone = !result && isClaudeLoginError(raw.result);
+  if (loginGone) {
+    status = "needs_review"; note = "Claude sign-in expired on the Mac mini — nothing was done in Gusto; run `claude auth login`, then re-arm";
+    await alert("NEEDS YOU: Claude sign-in for the Gusto agent expired", `${who}: the Gusto agent could not start. ${LOGIN_FIX}. Then re-arm the rep.`);
+  } else if (!result) {
     status = "needs_review"; note = `no parsable result (claude ${raw.subtype ?? "error"})`;
   } else if (result.invite_sent && result.outcome !== "added") {
     status = "needs_review"; note = `invite SENT but run ended '${result.outcome}' (${result.stop_reason ?? "no reason"}) — finish in Gusto`;
