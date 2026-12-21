@@ -34,6 +34,9 @@ else
   trap 'rm -f "$LOCK"' EXIT
 fi
 
+# Window first: reopen a closed window, restore a minimized one (Robert 2026-12-21).
+node "$HERE/window-guard.js" --once 2>>"$HERE/logs/window-guard.log"
+
 # Preflight: the agents' Chrome must be visible and drawing. A hidden window lets the agent read
 # pages but not click, and it stops half way (rep 41, 2026-11-25). Nothing is sent from here.
 node "$HERE/preflight-visible.js" 2>>"$HERE/logs/preflight.log"
@@ -44,6 +47,10 @@ if [ $prc -eq 30 ]; then
   record
   exit 30
 fi
+
+# Guard for the whole run: the window can still be minimized or closed half way (rep 56, 2026-12-19).
+# It stops by itself when this script exits.
+node "$HERE/window-guard.js" --watch --parent=$$ >/dev/null 2>>"$HERE/logs/window-guard.log" &
 
 node "$HERE/tidy-tabs.js" 2>>"$HERE/logs/tidy-tabs.log"
 node "$HERE/m365-license.js" "$REP_JSON" $SEND_FLAG > "$OUT" 2>>"$HERE/logs/m365-license.log"
