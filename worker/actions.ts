@@ -2,7 +2,7 @@ import { db, ONBOARDING, SHARED, getSetting, getTemplate, logActivity } from "./
 import { smsStatusText } from "./sms-status-text";
 import { gate } from "./env";
 import { completeChecklistItem, advanceStatus } from "./checklist";
-import { gustoAddContractor } from "./gusto-agent";
+import { gustoAddContractor, gustoLookupSigner } from "./gusto-agent";
 import { m365AssignLicense } from "./m365-agent";
 import { hcpCreateUser } from "./hcp-agent";
 import { alert } from "./alert";
@@ -389,6 +389,7 @@ const handlers: Record<string, (repId: number, payload: Record<string, unknown>)
    * bundle a manual click would, so the M365 user still gets created.
    */
   "gusto.add_contractor": async (repId) => gustoAddContractor(repId),
+  "gusto.lookup_signer": async (_repId, payload) => gustoLookupSigner(payload),
 
   /** HCP agent: start the add-team-member run on the Mac mini (worker/hcp-agent.ts). */
   "hcp.create_user": async (repId) => hcpCreateUser(repId),

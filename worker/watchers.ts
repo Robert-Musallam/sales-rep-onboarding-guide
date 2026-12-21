@@ -182,9 +182,17 @@ export async function watchGustoSignatures(): Promise<void> {
       if (!inserted?.length) continue; // already handled by an earlier pass
 
       if (!rep) {
-        // Nothing to check and nobody to attribute it to: leave it on the
-        // record and let the health panel / logs surface it.
+        // No rep by name: look the person up in Gusto (read-only) and match by their
+        // email or phone (gusto.lookup_signer → gusto-agent/lookup-run.sh). Rep 56 signed
+        // as "Bob Peck" while Holding OS knows him as Robert Peck (2026-12-21).
         console.warn(`gusto signature unmatched: ${m.subject} — ${note}`);
+        if ((await getSetting<boolean>("gusto_signer_lookup_enabled", true)) !== false) {
+          const { error: lErr } = await db().schema(ONBOARDING).from("outbox").upsert(
+            [{ action_type: "gusto.lookup_signer", rep_id: null, payload: { event_id: inserted[0].id }, dedupe_key: `gusto_lookup:${m.internetMessageId}` }],
+            { onConflict: "dedupe_key", ignoreDuplicates: true },
+          );
+          if (lErr) throw new Error(`outbox: ${lErr.message}`);
+        }
         continue;
       }
 
