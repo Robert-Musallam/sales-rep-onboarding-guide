@@ -133,3 +133,25 @@ export async function gustoAddContractor(repId: number): Promise<{ done: true; n
   await logActivity(r.id, "gusto_agent_started", `Gusto agent: run started (${mode})`);
   return { done: true, note: `run.sh started (${mode})` };
 }
+
+/**
+ * Outbox handler for "gusto.lookup_signer" (queued by watchers.ts when a signature notice
+ * matches no rep by name): starts gusto-agent/lookup-run.sh detached, which reads the person's
+ * email and phone in Gusto (read-only) and links the notice through lookup-record.ts.
+ */
+export async function gustoLookupSigner(payload: Record<string, unknown>): Promise<{ done: true; note?: string } | { skipped: true; note: string }> {
+  if ((await getSetting<boolean>("gusto_signer_lookup_enabled", true)) === false) {
+    return { skipped: true, note: "gusto_signer_lookup_enabled=false" };
+  }
+  const eventId = Number(payload.event_id);
+  const { data: ev } = await db().schema(ONBOARDING).from("gusto_signature_events")
+    .select("id, gusto_name, gusto_company, matched").eq("id", eventId).maybeSingle();
+  if (!ev) return { skipped: true, note: `signature event ${eventId} not found` };
+  if (ev.matched) return { skipped: true, note: `signature event ${eventId} already matched` };
+  if (lockBusy()) throw new Error("WAIT: another Gusto agent run is in progress");
+  const child = spawn("/bin/bash", [path.join(REPO, "gusto-agent", "lookup-run.sh"), JSON.stringify({ gusto_name: ev.gusto_name, company: ev.gusto_company })], {
+    cwd: REPO, detached: true, stdio: "ignore", env: { ...process.env, SIG_EVENT_ID: String(eventId) },
+  });
+  child.unref();
+  return { done: true, note: `lookup-run.sh started for "${ev.gusto_name}"` };
+}
