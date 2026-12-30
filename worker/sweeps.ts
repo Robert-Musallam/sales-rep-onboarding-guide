@@ -1,4 +1,5 @@
 import { db, ONBOARDING, getSetting, logActivity } from "./db";
+import { noticeSince, startNoticeRow } from "../lib/onboardingStartNotice";
 
 /**
  * Time-based sweeps. The outbox only executes rows someone else enqueued —
@@ -161,4 +162,24 @@ export async function sweepInfoFormReminders(): Promise<void> {
       dedupe_key: row.dedupe_key,
     });
   }
+}
+
+/**
+ * A rep was registered: queue the automated notice (teams.notify_onboarding_start).
+ * A sweep rather than a bundle row because reps enter by several doors (the
+ * signed-in form, the city links, the Jotform webhook) and this covers them all.
+ */
+export async function sweepOnboardingStartNotices(): Promise<void> {
+  const since = noticeSince(await getSetting("onboarding_start_notice_since"));
+  if (since === null) return;
+  // A week back is plenty for a worker outage and keeps the query small.
+  const from = new Date(Math.max(since, Date.now() - 7 * 24 * 3600_000)).toISOString();
+  const { data: reps, error } = await db().schema(ONBOARDING).from("reps").select("id").eq("is_test", false).gt("created_at", from);
+  if (error) throw new Error(`reps: ${error.message}`);
+  if (!reps?.length) return;
+  const { error: e2 } = await db()
+    .schema(ONBOARDING)
+    .from("outbox")
+    .upsert(reps.map((r) => startNoticeRow(r.id as number)), { onConflict: "dedupe_key", ignoreDuplicates: true });
+  if (e2) throw new Error(`enqueue: ${e2.message}`);
 }

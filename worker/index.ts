@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync, statSync } from "node:fs"
 import path from "node:path";
 import { db, ONBOARDING, logActivity } from "./db";
 import { getHandler } from "./actions";
-import { sweepInfoFormReminders } from "./sweeps";
+import { sweepInfoFormReminders, sweepOnboardingStartNotices } from "./sweeps";
 import { watchGustoSignatures } from "./watchers";
 import { sweepGustoAgent } from "./gusto-agent";
 import { sweepM365Agent } from "./m365-agent";
@@ -63,6 +63,11 @@ async function pass(): Promise<void> {
     await sweepInfoFormReminders();
   } catch (e) {
     console.error("info-form reminder sweep failed:", e instanceof Error ? e.message : String(e));
+  }
+  try {
+    await sweepOnboardingStartNotices();
+  } catch (e) {
+    console.error("onboarding start notice sweep failed:", e instanceof Error ? e.message : String(e));
   }
   try {
     await watchGustoSignatures();
