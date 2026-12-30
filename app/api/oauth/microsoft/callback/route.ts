@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { requireUser, ActionError } from "@/lib/os/entity";
 import { createAdminClient } from "@/lib/os/supabase/admin";
 import { ONBOARDING_SCHEMA } from "@/lib/os/schemas";
 import { encryptToken } from "@/lib/tokenCrypto";
+import { senderCallback } from "@/lib/brandCultureSenderCallback";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,10 @@ export const dynamic = "force-dynamic";
  * ENCRYPTED refresh token in onboarding.oauth_tokens (service role — the table
  * is invisible to the browser session), and bounces back to Settings.
  */
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
+  // Only the brand culture sender's sign-in carries `state`. It must never reach
+  // the code below, which overwrites the admin's token.
+  if (req.nextUrl.searchParams.has("state")) return senderCallback(req);
   try {
     await requireUser();
     const url = new URL(req.url);

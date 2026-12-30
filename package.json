@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test lib/*.test.ts gusto-agent/*.test.ts",
     "worker": "tsx worker/index.ts",
     "worker:once": "tsx worker/index.ts --once",
     "migrate": "tsx scripts/apply_migrations.ts",

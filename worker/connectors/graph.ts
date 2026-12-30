@@ -1,6 +1,7 @@
 import { ENV } from "../env";
 import { db, ONBOARDING } from "../db";
 import { decryptToken, encryptToken } from "../../lib/tokenCrypto";
+import { SENDER_PROVIDER, SENDER_SCOPE, sameUpn } from "../../lib/brandCultureSender";
 
 /**
  * Microsoft Graph connector.
@@ -65,6 +66,53 @@ export async function getDelegatedToken(): Promise<string> {
       .from("oauth_tokens")
       .update({ refresh_token_enc: encryptToken(j.refresh_token) })
       .eq("provider", "microsoft-delegated");
+  }
+  return j.access_token;
+}
+
+/**
+ * Delegated token of the brand culture sender. `expectedUpn` must be the account
+ * that signed in: if the setting changed since, sending would go out under the
+ * wrong name. Every failure is thrown, never replaced by the admin's token.
+ * Throws `WAIT: ` when only a new sign-in can fix it.
+ */
+export async function getBrandCultureSenderToken(expectedUpn: string): Promise<string> {
+  const { data, error } = await db()
+    .schema(ONBOARDING)
+    .from("oauth_tokens")
+    .select("account_label, refresh_token_enc")
+    .eq("provider", SENDER_PROVIDER)
+    .maybeSingle();
+  if (error) throw new Error(`brand culture sender token: ${error.message}`);
+  if (!data) throw new Error("WAIT: the brand culture sender has not signed in to Microsoft yet");
+  if (!sameUpn(data.account_label, expectedUpn)) {
+    throw new Error("WAIT: the signed-in brand culture sender is not the account in brand_culture_sender_upn");
+  }
+  const res = await fetch(`https://login.microsoftonline.com/${ENV.msTenantId()}/oauth2/v2.0/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: ENV.msClientId(),
+      client_secret: ENV.msClientSecret(),
+      grant_type: "refresh_token",
+      refresh_token: decryptToken(data.refresh_token_enc),
+      scope: SENDER_SCOPE,
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    if (text.includes("invalid_grant")) {
+      throw new Error("WAIT: the brand culture sender's Microsoft sign-in ended; they need to sign in again");
+    }
+    throw new Error(`brand culture sender token: ${res.status} ${text}`);
+  }
+  const j = (await res.json()) as { access_token: string; refresh_token?: string };
+  if (j.refresh_token) {
+    await db()
+      .schema(ONBOARDING)
+      .from("oauth_tokens")
+      .update({ refresh_token_enc: encryptToken(j.refresh_token) })
+      .eq("provider", SENDER_PROVIDER);
   }
   return j.access_token;
 }
@@ -469,9 +517,12 @@ export async function addChatMember(chatId: string, userId: string): Promise<voi
   }
 }
 
-/** Chat message sends require DELEGATED auth — they come from the consented human account. */
-export async function sendChatMessage(chatId: string, html: string): Promise<{ id: string }> {
-  const token = await getDelegatedToken();
+/**
+ * Chat message sends require DELEGATED auth — they come from the consented human
+ * account. That is the admin's unless the caller passes another sender's token.
+ */
+export async function sendChatMessage(chatId: string, html: string, senderToken?: string): Promise<{ id: string }> {
+  const token = senderToken ?? (await getDelegatedToken());
   const j = await must(
     await graphFetch(token, `/chats/${chatId}/messages`, {
       method: "POST",
