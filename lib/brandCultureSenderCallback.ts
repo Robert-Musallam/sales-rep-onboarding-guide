@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { appBaseUrl } from "@/lib/os/baseUrl";
 import { createAdminClient } from "@/lib/os/supabase/admin";
 import { ONBOARDING_SCHEMA } from "@/lib/os/schemas";
 import { encryptToken } from "@/lib/tokenCrypto";
@@ -8,16 +7,14 @@ import {
   SENDER_COOKIE, SENDER_PROVIDER, SENDER_SCOPE, SENDER_UPN_SETTING,
 } from "@/lib/brandCultureSender";
 
-export const dynamic = "force-dynamic";
-
 const say = (text: string, status: number) => new NextResponse(text, { status });
 
 /**
- * GET /api/oauth/microsoft/sender/callback — stores the brand culture sender's
+ * The sender half of GET /api/oauth/microsoft/callback (`state` present): stores the brand culture sender's
  * encrypted refresh token in its own oauth_tokens row. Refuses any account other
  * than app_settings.brand_culture_sender_upn, so a wrong sign-in changes nothing.
  */
-export async function GET(req: NextRequest) {
+export async function senderCallback(req: NextRequest) {
   const q = req.nextUrl.searchParams;
   const nonce = verifySender(q.get("state"), "state");
   if (!nonce || nonce !== req.cookies.get(SENDER_COOKIE)?.value) {
@@ -32,18 +29,18 @@ export async function GET(req: NextRequest) {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: process.env.MS_SENDER_CLIENT_ID!,
-        client_secret: process.env.MS_SENDER_CLIENT_SECRET!,
+        client_id: process.env.MS_CLIENT_ID!,
+        client_secret: process.env.MS_CLIENT_SECRET!,
         grant_type: "authorization_code",
         code,
-        redirect_uri: `${appBaseUrl()}/api/oauth/microsoft/sender/callback`,
+        redirect_uri: `${process.env.APP_BASE_URL ?? req.nextUrl.origin}/api/oauth/microsoft/callback`,
         scope: SENDER_SCOPE,
       }),
     });
     if (!res.ok) throw new Error(`token exchange ${res.status}: ${await res.text()}`);
     const j = (await res.json()) as { refresh_token?: string; id_token?: string; scope?: string };
     if (!j.refresh_token || !j.id_token) throw new Error("no refresh_token or id_token returned");
-    if (!/ChatMessage\.Send/i.test(j.scope ?? "")) throw new Error(`ChatMessage.Send not granted (${j.scope})`);
+    if (!/Chat\.ReadWrite/i.test(j.scope ?? "")) throw new Error(`Chat.ReadWrite not granted (${j.scope})`);
 
     const admin = createAdminClient();
     const { data: setting, error: readError } = await admin
@@ -74,6 +71,6 @@ export async function GET(req: NextRequest) {
   }
 
   const done = say("All set. You can close this page.", 200);
-  done.cookies.delete({ name: SENDER_COOKIE, path: "/api/oauth/microsoft/sender" });
+  done.cookies.delete({ name: SENDER_COOKIE, path: "/api/oauth/microsoft" });
   return done;
 }

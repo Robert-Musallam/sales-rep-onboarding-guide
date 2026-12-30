@@ -92,8 +92,8 @@ export async function getBrandCultureSenderToken(expectedUpn: string): Promise<s
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: ENV.msSenderClientId(),
-      client_secret: ENV.msSenderClientSecret(),
+      client_id: ENV.msClientId(),
+      client_secret: ENV.msClientSecret(),
       grant_type: "refresh_token",
       refresh_token: decryptToken(data.refresh_token_enc),
       scope: SENDER_SCOPE,

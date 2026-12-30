@@ -23,10 +23,6 @@ export const ENV = {
   msClientId: () => req("MS_CLIENT_ID"),
   msClientSecret: () => req("MS_CLIENT_SECRET"),
 
-  /** Azure app of the brand culture sender, limited to ChatMessage.Send (lib/brandCultureSender.ts). */
-  msSenderClientId: () => req("MS_SENDER_CLIENT_ID"),
-  msSenderClientSecret: () => req("MS_SENDER_CLIENT_SECRET"),
-
   dialpadApiKey: () => req("DIALPAD_API_KEY"),
   dialpadBaseUrl: () => process.env.DIALPAD_BASE_URL ?? "https://dialpad.com/api/v2",
 

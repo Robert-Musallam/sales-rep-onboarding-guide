@@ -5,15 +5,15 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
  * brand culture meeting. Shared by the sign-in routes (app/api/oauth/microsoft/
  * sender/*), the worker and scripts/brand_culture_sender_link.ts.
  *
- * Their sign-in lives in its OWN onboarding.oauth_tokens row and uses its OWN
- * Azure app (MS_SENDER_CLIENT_ID / _SECRET), limited to ChatMessage.Send. The
- * main app already holds chat, file, calendar and mail permissions, and a
- * sign-in through it would carry all of them. The 'microsoft-delegated' row
- * (the admin's sign-in, used by every other Teams message) is never touched here.
+ * Same Azure app and return address as the admin's sign-in (Robert, 2026-12-30),
+ * but its OWN onboarding.oauth_tokens row: 'microsoft-delegated' (the admin's,
+ * used by every other Teams message) is never touched here. That app also holds
+ * file, calendar and mail permissions, so this sign-in can carry them; nothing in
+ * this repo uses it for anything but the one chat message.
  */
 export const SENDER_PROVIDER = "microsoft-sender:brand-culture";
 export const SENDER_UPN_SETTING = "brand_culture_sender_upn";
-export const SENDER_SCOPE = "offline_access openid profile https://graph.microsoft.com/ChatMessage.Send";
+export const SENDER_SCOPE = "offline_access openid profile https://graph.microsoft.com/Chat.ReadWrite";
 export const SENDER_COOKIE = "rnb_sender_nonce";
 
 type Purpose = "link" | "state";
