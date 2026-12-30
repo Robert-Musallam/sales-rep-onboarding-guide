@@ -1,3 +1,4 @@
+import { noticeSince, startNoticeVars } from "../lib/onboardingStartNotice";
 import { db, ONBOARDING, SHARED, getSetting, getTemplate, logActivity } from "./db";
 import { smsStatusText } from "./sms-status-text";
 import { gate } from "./env";
@@ -590,6 +591,32 @@ const handlers: Record<string, (repId: number, payload: Record<string, unknown>)
     if (!verdict.allowed) return { skipped: true, note: `${verdict.reason} — would post info-submitted notice` };
     await graph.sendChatMessage(chatId, body);
     return { done: true };
+  },
+
+  /**
+   * Automated 1:1 notice that a new rep started onboarding, from the admin
+   * account to onboarding_start_notice_to_upn. Queued by
+   * sweepOnboardingStartNotices() (worker/sweeps.ts), once per rep.
+   */
+  "teams.notify_onboarding_start": async (repId) => {
+    const rep = await loadRep(repId);
+    if (noticeSince(await getSetting("onboarding_start_notice_since")) === null) return { skipped: true, note: "onboarding_start_notice_since is empty (notice off)" };
+    // Idempotent: a retry after the message went out must not send it twice.
+    const { data: sent, error } = await db().schema(SHARED).from("entity_activity")
+      .select("action").eq("entity_type", "rep").eq("entity_id", String(repId)).eq("action", "onboarding_start_notice_sent").limit(1);
+    if (error) throw new Error(`activity read: ${error.message}`);
+    if (sent?.length) return { done: true, note: "onboarding start notice already sent" };
+    const adminUpn = ((await getSetting<string>("admin_upn")) ?? "").trim();
+    const to = ((await getSetting<string>("onboarding_start_notice_to_upn")) ?? "").trim();
+    const name = ((await getSetting<string>("onboarding_start_notice_to_name")) ?? "").trim();
+    if (!adminUpn || !to || !name) throw new Error("PERMANENT: admin_upn, onboarding_start_notice_to_upn or onboarding_start_notice_to_name is empty (Onboarding Setup → App Settings)");
+    const { body } = await renderTemplate("teams.notify_onboarding_start", startNoticeVars(rep, name));
+    const verdict = gate("teams");
+    if (!verdict.allowed) return { skipped: true, note: `${verdict.reason} — would tell ${name} a new rep started` };
+    const chatId = await graph.createOneOnOneChat(adminUpn, to);
+    await graph.sendChatMessage(chatId, body);
+    await logActivity(repId, "onboarding_start_notice_sent", `Automated Teams notice sent to ${name}: new rep started onboarding`);
+    return { done: true, note: `sent to ${name}` };
   },
 
   /**
