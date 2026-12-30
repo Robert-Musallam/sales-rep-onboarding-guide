@@ -12,7 +12,7 @@
   <array>
     <string>/bin/zsh</string>
     <string>-lc</string>
-    <string>cd __REPO__ && npx tsx worker/index.ts >> worker/logs/worker.log 2>&1</string>
+    <string>cd __REPO__ &amp;&amp; npx tsx worker/index.ts &gt;&gt; worker/logs/worker.log 2&gt;&amp;1</string>
   </array>
 
   <key>StartInterval</key>
