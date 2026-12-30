@@ -55,6 +55,8 @@ the Jotform×3 + Make.com + Google Sheet chain.
   (notes say "table backfill") never count as anniversaries. Record and
   idempotency: `onboarding.directory_greetings`. Dry run:
   `npx tsx scripts/greetings_dry_run.ts --date=YYYY-MM-DD [--check-chat]`.
+- **Brand culture invite** (`teams.brand_culture_invite`): a 1:1 Teams message to each
+  new rep from its own sender's account, not the admin's. Off by default. SETUP.md §2b.
 - **Connectors** (`worker/connectors/`): Graph (app-only + delegated for chat
   sends), Dialpad, HCP (keys resolved from `public.office_configs` per
   territory), Jotform

@@ -24,6 +24,9 @@ import path from "node:path";
 import { alert } from "../worker/alert";
 import { notifyRobert } from "../worker/notify";
 import { postMonitor } from "../worker/monitor-post";
+import { getSetting } from "../worker/db";
+import { getBrandCultureSenderToken } from "../worker/connectors/graph";
+import { SENDER_UPN_SETTING } from "../lib/brandCultureSender";
 import { judgeClaudeStatus, LOGIN_FIX } from "./claude-login";
 
 const req = createRequire(path.join(__dirname, "package.json"));
@@ -74,7 +77,26 @@ function claudeStatusJson(): unknown {
   }
 }
 
+// The brand culture sender's Microsoft sign-in dies after 90 unused days, or at once on an
+// admin password reset. Renewing it daily keeps it alive and says so the day it stops.
+async function checkBrandCultureSender(): Promise<boolean> {
+  const mode = await getSetting<string>("brand_culture_invite_mode");
+  if (mode !== "on" && mode !== "test") return true;
+  try {
+    await getBrandCultureSenderToken((await getSetting<string>(SENDER_UPN_SETTING)) ?? "");
+    console.log("OK  Brand culture sender's Microsoft sign-in");
+    return true;
+  } catch (e) {
+    await report("Brand culture invite cannot be sent", [
+      String((e as Error)?.message ?? e).replace(/^WAIT: /, "").slice(0, 200),
+      "Fix: on the Mac mini, npx tsx scripts/brand_culture_sender_link.ts, and send the link to the sender to sign in again.",
+    ]);
+    return false;
+  }
+}
+
 async function main() {
+  const senderOk = await checkBrandCultureSender();
   const login = judgeClaudeStatus(process.env.CLAUDE_STATUS_FAKE ? JSON.parse(process.env.CLAUDE_STATUS_FAKE) : claudeStatusJson());
   console.log(login.state === "ok" ? "OK  Claude login on the Mac mini" : login.state === "soon" ? `WARN Claude login expires ${login.expiresAt}` : `OUT Claude login — ${login.reason}`);
   if (login.state === "out") {
@@ -87,7 +109,7 @@ async function main() {
       `Expires ${login.expiresAt.slice(0, 10)} (${login.daysLeft.toFixed(1)} days left). Before then: ${LOGIN_FIX}.`,
     ]);
   }
-  const claudeOk = login.state === "out" ? false : true;
+  const claudeOk = login.state !== "out" && senderOk;
   // An agent run owns the browser; checking now could close its tab via tidy-tabs races. Try tomorrow.
   if (existsSync(RUN_LOCK) && Date.now() - statSync(RUN_LOCK).mtimeMs < 45 * 60_000) {
     console.log("skipped: an agent run holds .run.lock");

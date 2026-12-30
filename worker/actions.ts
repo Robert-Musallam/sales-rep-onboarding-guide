@@ -10,6 +10,7 @@ import { ENV } from "./env";
 import { renderTemplate, renderFileTemplate } from "./templates";
 import * as academyRoster from "./connectors/academy-roster";
 import { stateFromZip } from "./usState";
+import { inviteBlockedReason, SENDER_UPN_SETTING } from "../lib/brandCultureSender";
 import * as graph from "./connectors/graph";
 import * as dialpad from "./connectors/dialpad";
 import * as hcp from "./connectors/hcp";
@@ -718,6 +719,36 @@ const handlers: Record<string, (repId: number, payload: Record<string, unknown>)
       return { done: true, note: "welcome DM + pinned Sales Training link" };
     }
     return { done: true };
+  },
+
+  /**
+   * 1:1 message asking the rep for the 30-minute brand culture meeting, sent
+   * from that person's own account (lib/brandCultureSender.ts), in their own chat
+   * with the rep. Same message for every city. Off / test / on:
+   * app_settings.brand_culture_invite_mode.
+   */
+  "teams.brand_culture_invite": async (repId) => {
+    const rep = await loadRep(repId);
+    const blocked = inviteBlockedReason(await getSetting("brand_culture_invite_mode"), rep.is_test);
+    if (blocked) return { skipped: true, note: blocked };
+    if (!rep.m365_user_id) throw new Error("rep has no m365_user_id yet");
+    // Idempotent: a retry after the message went out must not send it twice.
+    const { data: sent, error } = await db().schema(SHARED).from("entity_activity")
+      .select("action").eq("entity_type", "rep").eq("entity_id", String(repId)).eq("action", "brand_culture_invite_sent").limit(1);
+    if (error) throw new Error(`activity read: ${error.message}`);
+    if (sent?.length) return { done: true, note: "brand culture invite already sent" };
+    const upn = ((await getSetting<string>(SENDER_UPN_SETTING)) ?? "").trim();
+    const name = ((await getSetting<string>("brand_culture_sender_name")) ?? "").trim();
+    if (!upn || !name) throw new Error("PERMANENT: brand_culture_sender_upn or brand_culture_sender_name is empty (Onboarding Setup → App Settings)");
+    const { body } = await renderTemplate("teams.brand_culture_invite", { ...repVars(rep), sender_name: name });
+    const verdict = gate("teams");
+    if (!verdict.allowed) return { skipped: true, note: `${verdict.reason} — would send the brand culture invite` };
+    // Token first: without a working sign-in, don't leave an empty chat behind.
+    const token = await graph.getBrandCultureSenderToken(upn);
+    const chatId = await graph.createOneOnOneChat(upn, rep.m365_user_id);
+    await graph.sendChatMessage(chatId, body, token);
+    await logActivity(repId, "brand_culture_invite_sent", `Brand culture meeting invite sent in Teams from ${name}`, { chat_id: chatId });
+    return { done: true, note: `sent from ${name}` };
   },
 
   /** Phone Room group chat: static roster + territory-conditional people + admin + rep. */

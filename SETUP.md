@@ -45,6 +45,28 @@ exists and already has admin consent for what Make was doing.
    account** → sign in as the account Teams messages should come from (the same one
    Make's Teams connection uses — messages will look identical). One click, one time.
 
+## 2b. Brand culture sender (second Teams account)
+
+"Welcome message sent" also sends the rep a 1:1 Teams message asking for a 30-minute
+brand culture meeting, from the person who runs it. Their sign-in is kept apart from the
+one in §2. **Never use "Connect Microsoft account" for them:** it replaces the admin's
+sign-in, and every other Teams message would then come from them.
+
+1. Azure Portal → App registrations → **New registration** (single tenant). Redirect URI,
+   type Web: `<APP_BASE_URL>/api/oauth/microsoft/sender/callback`. API permissions,
+   **Delegated** only: `ChatMessage.Send`, `offline_access`, `openid`, `profile` → Grant admin consent.
+2. Put its id and a new client secret in `MS_SENDER_CLIENT_ID` / `MS_SENDER_CLIENT_SECRET`,
+   in this app's Vercel project (then redeploy) and in the Mac mini's `.env.local`.
+3. `npm run migrate`. In Holding OS → Onboarding Setup → App Settings set
+   `brand_culture_sender_upn` and `brand_culture_sender_name`.
+4. `npx tsx scripts/brand_culture_sender_link.ts` prints a link valid for 3 days. The
+   sender opens it and signs in once. Any other account is refused.
+5. Set `brand_culture_invite_mode` to `"test"` and tick the welcome on a test rep. When it
+   looks right, set it to `"on"`. `"off"` stops it. Reps welcomed while it is off are
+   marked skipped and are not messaged later.
+
+The daily 08:00 session check renews the sign-in and alerts #monitor when it stops working.
+
 ## 3. Dialpad + Jotform + HCP keys — ✅ DONE (nothing to hand over)
 
 - **Dialpad + Jotform**: the existing keys from the Make scenario are in `.env.local`;

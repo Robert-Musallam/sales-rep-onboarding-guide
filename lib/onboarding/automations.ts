@@ -58,6 +58,8 @@ export const AUTOMATION_BUNDLES: Record<string, ActionSpec[]> = {
     { actionType: "teams.join_company_chat" },
     { actionType: "teams.company_announcement" },
     { actionType: "email.welcome" },
+    // 30-minute brand culture meeting request, from its own sender's account.
+    { actionType: "teams.brand_culture_invite" },
     // Last: the rep is welcomed, so they go into the company directory workbook.
     { actionType: "directory.add_rep" },
   ],
