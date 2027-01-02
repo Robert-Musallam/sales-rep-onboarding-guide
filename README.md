@@ -62,6 +62,9 @@ the Jotform×3 + Make.com + Google Sheet chain.
   `sweepOnboardingStartNotices` (`worker/sweeps.ts`). `onboarding_start_notice_since`
   is the switch: `""` = off, a timestamp = on for reps registered after it. Recipient:
   `onboarding_start_notice_to_upn` and `onboarding_start_notice_to_name`.
+- **Onboarding done notice** (`teams.notify_onboarding_done`): a second one to the same
+  person, queued when the brand culture invite to the rep went out.
+  `onboarding_done_notice_mode`: `"off"` or `"on"`.
 - **Connectors** (`worker/connectors/`): Graph (app-only + delegated for chat
   sends), Dialpad, HCP (keys resolved from `public.office_configs` per
   territory), Jotform
