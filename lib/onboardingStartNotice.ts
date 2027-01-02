@@ -19,6 +19,13 @@ export function startNoticeRow(repId: number) {
   return { action_type: START_NOTICE_ACTION, rep_id: repId, payload: {}, dedupe_key: `onboarding_start:${START_NOTICE_ACTION}:${repId}` };
 }
 
+export const DONE_NOTICE_ACTION = "teams.notify_onboarding_done";
+
+/** The second notice, queued once the brand culture invite to the rep went out. */
+export function doneNoticeRow(repId: number) {
+  return { action_type: DONE_NOTICE_ACTION, rep_id: repId, payload: {}, dedupe_key: `onboarding_done:${DONE_NOTICE_ACTION}:${repId}` };
+}
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** "2027-01-05" → "Jan 5, 2027" (a plain date: no time zone shift). */

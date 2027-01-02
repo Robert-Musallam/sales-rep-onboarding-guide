@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { noticeSince, startNoticeRow, startNoticeVars } from "./onboardingStartNotice";
+import { doneNoticeRow, noticeSince, startNoticeRow, startNoticeVars } from "./onboardingStartNotice";
 
 test("empty, missing or unreadable cutoff means off", () => {
   for (const v of ["", "  ", null, undefined, true, "on"]) assert.equal(noticeSince(v), null);
@@ -10,6 +10,8 @@ test("empty, missing or unreadable cutoff means off", () => {
 test("one row per rep, ever", () => {
   assert.equal(startNoticeRow(7).dedupe_key, startNoticeRow(7).dedupe_key);
   assert.notEqual(startNoticeRow(7).dedupe_key, startNoticeRow(8).dedupe_key);
+  assert.equal(doneNoticeRow(7).dedupe_key, doneNoticeRow(7).dedupe_key);
+  assert.notEqual(doneNoticeRow(7).dedupe_key, startNoticeRow(7).dedupe_key);
 });
 
 test("values are escaped, dates do not shift, blanks say so", () => {
